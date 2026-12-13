@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 import locale
 
+# Atur judul tab browser dan format tanggal Bahasa Indonesia
 def setup_page():
     st.set_page_config(
         page_title="Prediksi Kualitas Internet (QoS) - SARIMAX",
@@ -16,13 +17,16 @@ def setup_page():
         except Exception:
             pass
 
+# Tampilkan judul utama aplikasi
 def display_header():
     st.title("Prediksi Kualitas Internet (QoS) - SARIMAX")
 
+# Tampilkan cuplikan isi data yang diunggah
 def display_data_preview(df):
     st.subheader("Preview Data")
     st.dataframe(df, width='content')
 
+# Tampilkan daftar metrik kualitas internet dan faktor pendukung yang ditemukan
 def display_dataset_info(df):
     st.subheader("Informasi Dataset")
     col_info1, col_info2 = st.columns(2)
@@ -49,6 +53,7 @@ def display_dataset_info(df):
             elif var == 'orang': st.write("• Jumlah Pengguna (Orang)")
     st.divider()
 
+# Form pilihan jumlah hari prediksi dan tombol mulai
 def get_prediction_parameters(df):
     st.subheader("Konfigurasi Prediksi")
     hari_prediksi = st.number_input("Berapa hari ke depan ingin diprediksi?", min_value=1, max_value=30, value=3)
@@ -64,6 +69,7 @@ def get_prediction_parameters(df):
         st.stop()
     return hari_prediksi, jam_prediksi_terpilih
 
+# Ambil satuan ukuran untuk tiap metrik (Mbps, ms, atau %)
 def _satuan(metrik):
     if metrik in ('throughput', 'upload', 'download'):
         return 'Mbps'
@@ -73,6 +79,7 @@ def _satuan(metrik):
         return '%'
     return ''
 
+# Tampilkan kartu nilai Error, MAE, dan RMSE di bawah grafik
 def display_prediction_results(metrik, prediksi, akurasi, diagnostik=None):
     if diagnostik:
         satuan = _satuan(metrik)
@@ -90,6 +97,7 @@ def display_prediction_results(metrik, prediksi, akurasi, diagnostik=None):
 
     st.metric("Error (%)", f"{akurasi:.1f}%")
 
+# Tampilkan tabel lengkap hasil prediksi per tanggal dan jam
 def display_full_prediction_table(dataframe_forcast, semua_prediksi, semua_eksogen, metrik_utama=None):
     st.subheader("Tabel Hasil Prediksi")
     hari_map = {0: 'Senin', 1: 'Selasa', 2: 'Rabu', 3: 'Kamis', 4: 'Jumat', 5: 'Sabtu', 6: 'Minggu'}
@@ -117,6 +125,7 @@ def display_full_prediction_table(dataframe_forcast, semua_prediksi, semua_eksog
     tabel_prediksi.reset_index(drop=True, inplace=True)
     st.dataframe(tabel_prediksi, width='content')
 
+# Tampilkan tabel perbandingan hasil prediksi dengan data asli beserta selisihnya
 def display_comparison_table(dataframe_forcast, semua_prediksi, df_actual):
     """Menampilkan tabel perbandingan Prediksi vs Data Aktual per kolom (bukan expander/collapse)."""
     st.subheader("Tabel Perbandingan Prediksi vs Data Aktual")
@@ -144,6 +153,7 @@ def display_comparison_table(dataframe_forcast, semua_prediksi, df_actual):
     tabel_komp.reset_index(drop=True, inplace=True)
     st.dataframe(tabel_komp, width='content')
 
+# Tampilkan tabel ringkasan error dan kategori kualitas prediksi
 def display_model_summary(skor_akurasi, semua_diagnostik=None, tipe_evaluasi="aktual"):
     """Ringkasan akurasi per model."""
     if tipe_evaluasi == "aktual":

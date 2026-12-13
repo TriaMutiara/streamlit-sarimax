@@ -26,6 +26,7 @@ class SarimaxEksogenPrediktor:
       3. `freq` DatetimeIndex dibiarkan None; identitas jam sesi dibawa variabel eksogen
          dummy (jam_09/jam_12/jam_15), bukan oleh interval waktu model.
     """
+    # Pengaturan awal model (jam default: 09:00, 12:00, 15:00)
     def __init__(self, jam_prediksi_custom=None):
         self.scaler_eksogen = None
         self.exog_cont_cols = ['log_person']
@@ -35,13 +36,15 @@ class SarimaxEksogenPrediktor:
         self.autocorr_lag1 = None
         self.sesi_per_hari = None
 
+    # Simpan nama metrik yang sedang diprediksi
     def set_selected_metric(self, column):
         self.selected_metric = column
 
+    # Siapkan faktor pendukung (jumlah orang, jam, dan hari)
     def siapkan_variabel_eksogen(self, df):
         exog = pd.DataFrame(index=df.index)
 
-        # 1. Fitur beban pengguna (kontinu): satu regressor (log_person)
+        # Ambil jumlah orang lalu perkecil skalanya dengan log agar lebih stabil
         if 'orang' in df.columns:
             orang = pd.to_numeric(df['orang'], errors='coerce')
         elif 'sit_person' in df.columns:
@@ -53,7 +56,7 @@ class SarimaxEksogenPrediktor:
         orang_interp = orang.interpolate(method='linear').ffill().bfill().fillna(10.0)
         exog['log_person'] = np.log1p(np.maximum(0.0, orang_interp.values))
 
-        # 2. Fitur dummy sesi jam (09:00, 12:00, 15:00) dihitung eksak biner dari index / kolom
+        # Tandai jam 09:00, 12:00, dan 15:00 dengan angka 1 atau 0
         if hasattr(df.index, 'hour'):
             jam = df.index.hour
         elif 'jam' in df.columns:
@@ -65,7 +68,7 @@ class SarimaxEksogenPrediktor:
         exog['jam_12'] = (jam == 12).astype(float)
         exog['jam_15'] = (jam == 15).astype(float)
 
-        # 3. Fitur hari dalam seminggu (Senin=1 .. Minggu=7)
+        # Ubah hari jadi angka (Senin=1 sampai Minggu=7)
         if hasattr(df.index, 'dayofweek'):
             hari = df.index.dayofweek + 1
         elif 'hari_encoded' in df.columns:
@@ -78,6 +81,7 @@ class SarimaxEksogenPrediktor:
         self.exog_cont_cols = [c for c in ['log_person'] if c in exog.columns]
         return exog
 
+    # Perkirakan faktor pendukung (jumlah orang, jam, hari) untuk tanggal ke depan
     def buat_eksogen_prediksi(self, waktu_prediksi, df_historis):
         exog_pred = pd.DataFrame(index=waktu_prediksi)
         exog_hist = self.siapkan_variabel_eksogen(df_historis)
@@ -86,6 +90,7 @@ class SarimaxEksogenPrediktor:
         # Weekend = Sabtu(5)/Minggu(6); pola beban weekday != weekend
         tipe_hari_pred = (np.asarray(waktu_prediksi.dayofweek) >= 5).astype(int)
 
+        # Perkirakan jumlah orang ke depan dari tren terbaru, jam, dan hari kerja/akhir pekan
         if 'log_person' in exog_hist.columns and len(exog_hist) > 0:
             lp = exog_hist['log_person'].astype(float)
             mean_global = float(lp.mean())
@@ -118,6 +123,7 @@ class SarimaxEksogenPrediktor:
         else:
             exog_pred['log_person'] = 0.0
 
+        # Pasang penanda jam dan hari untuk jadwal prediksi
         exog_pred['jam_09'] = (jam_pred == 9).astype(float)
         exog_pred['jam_12'] = (jam_pred == 12).astype(float)
         exog_pred['jam_15'] = (jam_pred == 15).astype(float)
@@ -126,6 +132,7 @@ class SarimaxEksogenPrediktor:
         exog_pred = exog_pred[exog_hist.columns]
         return exog_pred
 
+    # Hitung persentase kesalahan prediksi sesuai jenis metriknya
     def hitung_error_evaluasi(self, actual, predicted, nama_column=None):
         """Metrik error baku per karakteristik metrik QoS:
         - Packet Loss (zero-inflated): NMAE berbasis rentang data (min 2.5% TIPHON).
@@ -169,6 +176,7 @@ class SarimaxEksogenPrediktor:
     # Alias backward-compatible
     hitung_mape = hitung_error_evaluasi
 
+    # Cek apakah data sudah stabil; kalau belum, perlu diselisihkan 1 kali
     def cek_stasioneritas(self, series, nama=None):
         try:
             result = adfuller(series.dropna())
@@ -176,6 +184,7 @@ class SarimaxEksogenPrediktor:
         except Exception:
             return 1
 
+    # Cari pengaturan model SARIMAX terbaik dengan nilai AIC paling kecil
     def cari_parameter_optimal(self, data, eksogen):
         best_aic = math.inf
         dif = self.cek_stasioneritas(data)
@@ -208,6 +217,7 @@ class SarimaxEksogenPrediktor:
         best_order = (0, dif, 0)
         best_seasonal = (0, 0, 0, s)
 
+        # Coba berbagai kombinasi parameter dan simpan yang paling cocok
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             for order in candidate_orders:
@@ -230,6 +240,7 @@ class SarimaxEksogenPrediktor:
 
         return best_order, best_seasonal
 
+    # Kembalikan hasil prediksi ke satuan asli dan pastikan tidak negatif
     def kembalikan_skala(self, pred_raw, use_log, y_raw, nama_kolom):
         pred = np.asarray(pred_raw, dtype=float)
         if use_log:
@@ -241,6 +252,7 @@ class SarimaxEksogenPrediktor:
             pred = np.maximum(0, pred)
         return pred
 
+    # Ambil nilai tengah terbaru di tiap jam (09, 12, 15) sebagai patokan aman
     def _level_sesi(self, y_hist, idx_hist, idx_target):
         """Median historis per jam-of-day (09/12/15) sebagai target shrinkage.
 
@@ -262,6 +274,7 @@ class SarimaxEksogenPrediktor:
         ], dtype=float)
         return out
 
+    # Tentukan seberapa besar prediksi dicampur dengan patokan nilai tengah
     def _pilih_bobot_shrinkage(self, y_fit, y_raw, exog, matriks_eksogen, n_train,
                                 order, seasonal, nama_kolom, use_log):
         # Gate: hanya shrink bila lag-1 autocorrelation < 0.25 (noise-dominated)
@@ -279,6 +292,7 @@ class SarimaxEksogenPrediktor:
         if not batas:
             return 0.0
 
+        # Uji beberapa bobot campuran pada data lama untuk cari error terkecil
         bobot = np.arange(0.0, 1.01, 0.1)
         skor = np.zeros(len(bobot))
         terpakai = 0
@@ -314,10 +328,13 @@ class SarimaxEksogenPrediktor:
         # padahal SARIMAX murni tidak menangkap sinyal nyata (autocorr lag-1 < 0.15).
         return min(w_cv, 0.9)
 
+    # Proses utama: latih model, uji akurasi, lalu ramal nilai ke depan
     def prediksi_dengan_eksogen(self, df, nama_kolom, waktu_prediksi):
         try:
+            # Bagi data: 80% untuk melatih model, 20% untuk menguji akurasi
             y_raw = df[nama_kolom].copy()
             n_train = max(1, min(int(len(y_raw) * 0.8), len(y_raw) - 1))
+            # Batasi angka ekstrem (lonjakan tidak wajar) pada data latih
             if nama_kolom in ['latency', 'jitter']:
                 seg = y_raw.iloc[:n_train]
                 q1, q3 = seg.quantile([0.25, 0.75])
@@ -335,7 +352,7 @@ class SarimaxEksogenPrediktor:
             else:
                 y_train_clean = y_raw.copy()
 
-            # Transformasi log1p untuk metrik berskala positif skewed (Latency, Jitter)
+            # Kecilkan skala latency/jitter pakai log agar lonjakan lebih mudah dipelajari
             use_log = nama_kolom in ['latency', 'jitter']
             y_fit = np.log1p(np.maximum(0, y_train_clean)) if use_log else y_train_clean.copy()
 
@@ -343,7 +360,7 @@ class SarimaxEksogenPrediktor:
             train_y, test_y = y_fit.iloc[:n_train], y_raw.iloc[n_train:]
             train_exog, test_exog = exog.iloc[:n_train], exog.iloc[n_train:]
 
-            # Eksogen kontinu discaling dari segmen latih saja
+            # Seragamkan skala faktor pendukung hanya berdasarkan data latih
             sc_x = StandardScaler()
             cont = self.exog_cont_cols
             sc_x.fit(train_exog[cont])
@@ -356,7 +373,7 @@ class SarimaxEksogenPrediktor:
 
             train_exog_s = matriks_eksogen(train_exog)
 
-            # Pencarian parameter optimal otomatis berbasis AIC
+            # Cari parameter terbaik lalu latih model pada data latih
             best_order, best_seasonal = self.cari_parameter_optimal(train_y, train_exog_s)
 
             with warnings.catch_warnings():
@@ -371,7 +388,7 @@ class SarimaxEksogenPrediktor:
                 )
                 model_fit = model.fit(disp=False, maxiter=200)
 
-            # Bobot kombinasi SARIMAX + level median
+            # Hitung bobot campuran dengan nilai tengah jika data terlalu acak
             w_shrink = self._pilih_bobot_shrinkage(
                 y_fit, y_raw, exog, matriks_eksogen, n_train,
                 best_order, best_seasonal, nama_kolom, use_log)
@@ -379,7 +396,7 @@ class SarimaxEksogenPrediktor:
             level_train = float(np.median(y_raw.iloc[:n_train]))
             in_sample_resid = model_fit.resid
 
-            # Evaluasi Uji (Test Validation, kronologis 80/20)
+            # Uji prediksi pada 20% data uji untuk mengukur tingkat error
             pred_test_raw = model_fit.forecast(len(test_y), exog=matriks_eksogen(test_exog))
             pred_test = self.kembalikan_skala(pred_test_raw, use_log, y_raw, nama_kolom)
             if w_shrink > 0:
@@ -390,7 +407,7 @@ class SarimaxEksogenPrediktor:
             mae_test = float(np.mean(np.abs(resid_test)))
             rmse_test = float(np.sqrt(np.mean(resid_test ** 2)))
 
-            # Refit parameter terbaik pada 100% data (train+test) sebelum peramalan masa depan
+            # Latih ulang model pakai 100% data agar prediksi ke depan lebih akurat
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
@@ -406,7 +423,7 @@ class SarimaxEksogenPrediktor:
             except Exception:
                 model_full_fit = model_full.filter(model_fit.params)
 
-            # Peramalan Masa Depan (Future Forecasting)
+            # Lakukan prediksi untuk hari-hari ke depan
             exog_pred = self.buat_eksogen_prediksi(waktu_prediksi, df)
             pred_future_raw = model_full_fit.forecast(len(waktu_prediksi), exog=matriks_eksogen(exog_pred))
             pred_future = self.kembalikan_skala(pred_future_raw, use_log, y_raw, nama_kolom)
@@ -414,7 +431,7 @@ class SarimaxEksogenPrediktor:
                 level_full = self._level_sesi(y_raw, y_raw.index, waktu_prediksi)
                 pred_future = (1 - w_shrink) * pred_future + w_shrink * level_full
 
-            # Validasi batas bawah dan atas distribusi data historis
+            # Jaga hasil prediksi tetap dalam batas wajar sesuai data sebelumnya
             series_hist = pd.to_numeric(df[nama_kolom], errors='coerce').dropna()
             if len(series_hist) > 0:
                 lb = max(0.0, float(np.percentile(series_hist, 1)))
@@ -424,6 +441,7 @@ class SarimaxEksogenPrediktor:
                 elif nama_kolom in ['latency', 'jitter']:
                     pred_future = np.clip(pred_future, lb, ub * 1.5)
 
+            # Kumpulkan info tambahan untuk ditampilkan di detail analisis
             diagnostik = {
                 'order': best_order,
                 'seasonal_order': best_seasonal,
@@ -442,6 +460,7 @@ class SarimaxEksogenPrediktor:
             logger.error(f"Error dalam prediksi {nama_kolom}: {str(e)}", exc_info=True)
             return None, 0.0, None, None, None, None, None
 
+    # Buat daftar tanggal dan jam (09:00, 12:00, 15:00) untuk beberapa hari ke depan
     def dataframe_prediksi(self, waktu_terakhir, jumlah_hari):
         dataframe_forcast = []
         for hari in range(1, jumlah_hari + 1):

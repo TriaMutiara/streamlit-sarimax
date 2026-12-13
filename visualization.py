@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 from statsmodels.graphics.tsaplots import plot_acf, plot_pacf
 
+# Ubah nama kolom jadi label rapi lengkap dengan satuannya
 def get_metric_display_name(metrik):
     m = metrik.lower()
     if m == 'throughput':
@@ -20,6 +21,7 @@ def get_metric_display_name(metrik):
         return 'Packet Loss (%)'
     return metrik.title()
 
+# Gambar grafik garis: data lama (biru), data uji (kuning), dan prediksi (oranye)
 def plot_prediction(metrik, akurasi, data_train, dataframe_forcast, prediksi, data_test=None):
     nama_display = get_metric_display_name(metrik)
     fig, ax = plt.subplots(1, 1, figsize=(14, 6))
@@ -36,10 +38,12 @@ def plot_prediction(metrik, akurasi, data_train, dataframe_forcast, prediksi, da
     # Prediksi SARIMAX - Oranye
     ax.plot(dataframe_forcast, prediksi, label='Prediksi SARIMAX', color='#ff7f0e', marker='o', markersize=6, linewidth=2.5, alpha=0.9)
 
+    # Garis putus-putus merah menandai jam prediksi (09:00, 12:00, 15:00)
     for waktu in dataframe_forcast:
         if waktu.hour in [9, 12, 15]:
             ax.axvline(waktu, color='red', alpha=0.2, linestyle='--')
 
+    # Rapikan judul, keterangan sumbu, dan tampilkan grafik ke layar
     ax.set_title(f'{nama_display} - Prediksi dengan Eksogen (Error: {akurasi:.1f}%)', fontweight='bold', fontsize=14)
     ax.set_ylabel(nama_display, fontsize=12)
     ax.set_xlabel('Waktu', fontsize=12)
@@ -51,6 +55,7 @@ def plot_prediction(metrik, akurasi, data_train, dataframe_forcast, prediksi, da
     st.pyplot(fig)
     plt.close(fig)
 
+# Gambar grafik ACF dan PACF untuk mengecek sisa pola error model
 def plot_acf_pacf(metrik, residu_test):
     nama_display = get_metric_display_name(metrik)
     max_lags = min(20, len(residu_test) // 2)

@@ -26,23 +26,29 @@ from display import (
 )
 
 
+# Jalankan training dan prediksi untuk satu metrik (disimpan di cache biar tidak hitung ulang)
 @st.cache_data(show_spinner=False)
 def train_and_predict_metric(df, metrik, hari_prediksi, jam_prediksi_tuple, _cache_version="5.0"):
     """Fungsi training & peramalan SARIMAX dengan caching Streamlit untuk optimasi performa."""
     jam_prediksi = list(jam_prediksi_tuple)
+    # Siapkan model dan pilih metrik yang mau diprediksi
     predictor = SarimaxEksogenPrediktor(jam_prediksi)
     predictor.set_selected_metric(metrik)
 
+    # Buat jadwal waktu ke depan lalu lakukan prediksi
     waktu_terakhir = df.index[-1]
     dataframe_forcast = predictor.dataframe_prediksi(waktu_terakhir, hari_prediksi)
     result = predictor.prediksi_dengan_eksogen(df, metrik, dataframe_forcast)
     return dataframe_forcast, result
 
 
+# Fungsi utama yang mengatur alur aplikasi dari unggah file sampai hasil
 def main():
+    # Atur tampilan halaman dan judul
     setup_page()
     display_header()
 
+    # Tombol untuk unggah file data kualitas internet
     uploaded_file = st.file_uploader("Unggah file dataset kualitas internet (CSV atau XLSX)", type=["csv", "xlsx"])
 
     if uploaded_file is None:
@@ -56,6 +62,7 @@ def main():
         st.session_state["sudah_prediksi"] = False
 
     try:
+        # Baca dan bersihkan data dari file yang diunggah
         with st.spinner("Memproses data..."):
             raw_df = load_data(uploaded_file)
             df = clean_data(raw_df)
@@ -64,11 +71,14 @@ def main():
             st.error("Data kosong setelah diproses. Pastikan format file dan kolom waktu sesuai.")
             return
 
+        # Tampilkan preview tabel dan ringkasan isi data
         display_data_preview(df)
         display_dataset_info(df)
 
+        # Ambil pengaturan jumlah hari prediksi dari pengguna
         hari_prediksi, jam_prediksi = get_prediction_parameters(df)
 
+        # Pilih kolom kualitas internet yang tersedia di data
         urutan_prioritas = ['throughput', 'latency', 'jitter', 'packet_loss', 'upload', 'download']
         kolom_tersedia = [col for col in urutan_prioritas if col in df.columns]
 
@@ -79,6 +89,7 @@ def main():
         metrik_utama = 'throughput' if 'throughput' in kolom_tersedia else kolom_tersedia[0]
         jam_prediksi_tuple = tuple(jam_prediksi)
 
+        # Siapkan wadah untuk menyimpan semua hasil prediksi
         semua_prediksi = {}
         skor_akurasi = {}
         semua_eksogen = {}
@@ -88,6 +99,7 @@ def main():
         st.subheader("Hasil Prediksi SARIMAX")
         progress_bar = st.progress(0)
 
+        # Proses prediksi satu per satu untuk setiap metrik
         for i, metrik in enumerate(kolom_tersedia):
             nama_tampil = get_metric_display_name(metrik)
 
@@ -105,6 +117,7 @@ def main():
                 semua_eksogen[metrik] = eksogen_data
                 semua_diagnostik[metrik] = diagnostik
 
+            # Perbarui progress bar lalu tampilkan grafik dan nilai error
             progress_bar.progress((i + 1) / len(kolom_tersedia))
 
             st.markdown(f"#### {nama_tampil}")
@@ -117,6 +130,7 @@ def main():
             plot_prediction(metrik, akurasi, train_plot, dataframe_forcast, prediksi, data_test=data_test)
             display_prediction_results(metrik, prediksi, akurasi, diagnostik)
 
+            # Tampilkan rincian uji kelayakan model (jika dibuka pengguna)
             if diagnostik is not None and data_test is not None and len(data_test) > 0:
                 with st.expander(f"Detail Analisis Residu ({nama_tampil})"):
                     col1, col2, col3 = st.columns(3)
@@ -134,6 +148,7 @@ def main():
                         try:
                             lags_ljung = min(10, len(in_sample_resid) // 5)
                             if lags_ljung > 0:
+                                # Cek apakah masih ada pola sisa yang terlewat oleh model
                                 hasil_ljung_box = acorr_ljungbox(in_sample_resid, lags=[lags_ljung], return_df=True)
                                 p_value = hasil_ljung_box['lb_pvalue'].iloc[0]
                                 if p_value > 0.05:
@@ -161,6 +176,7 @@ def main():
             )
 
             df_act = None
+            # Baca dan bersihkan file data aktual yang diunggah
             if uploaded_actual is not None:
                 try:
                     df_act = clean_data(load_data(uploaded_actual))
@@ -171,7 +187,7 @@ def main():
                 # Tampilkan tabel perbandingan per kolom langsung (BUKAN dalam expander/collapse)
                 display_comparison_table(dataframe_forcast, semua_prediksi, df_act)
 
-                # Hitung dan tampilkan Ringkasan Akurasi Prediksi (Evaluasi terhadap Data Aktual)
+                # Hitung tingkat kesalahan prediksi dibanding data asli
                 skor_eval_aktual = {}
                 diag_eval_aktual = {}
                 p_eval = SarimaxEksogenPrediktor()
